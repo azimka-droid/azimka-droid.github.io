@@ -1,0 +1,2 @@
+# Captions for the photos you upload. One per line: file name, colon, caption.
+batumi-sunset.jpg: Setting sun. Batumi, Georgia, 2026

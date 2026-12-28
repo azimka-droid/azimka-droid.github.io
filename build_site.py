@@ -32,6 +32,8 @@ ROOT = pathlib.Path(__file__).resolve().parent
 SITE, UPLOADS = ROOT / "_site", ROOT / "my-photos"
 TYPES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 MARK = "<!-- GENRES -->"
+STRIP = re.compile("<!-- PHOTOS START -->.*<!-- PHOTOS END -->", re.S)
+IN_STRIP = 12   # how many photos the film strip shows
 
 
 def taken(im, path):
@@ -45,9 +47,20 @@ def taken(im, path):
         return float(log.stdout.strip() or 0)
 
 
+def captions():
+    """Reads my-photos/captions.txt: one "file name: caption" on each line."""
+    found = {}
+    file = UPLOADS / "captions.txt"
+    for line in file.read_text(encoding="utf-8").splitlines() if file.exists() else []:
+        name, colon, caption = line.partition(":")
+        if colon and not line.startswith("#"):
+            found[name.strip().lower()] = caption.strip()
+    return found
+
+
 def uploaded(folder, title):
     """Photos added by hand. The copies on the site carry no camera or location data."""
-    photos = []
+    photos, words = [], captions()
     for path in sorted(p for p in (UPLOADS / folder).glob("*") if p.is_file()):
         if path.suffix.lower() not in TYPES:
             if path.name != ".gitkeep":
@@ -66,53 +79,80 @@ def uploaded(folder, title):
             copy = im.copy()
             copy.thumbnail((size, size), Image.LANCZOS)
             copy.save(SITE / f"{name}{suffix}.jpg", quality=quality, progressive=True, icc_profile=icc)
-        photos.append((date, name, f"{title} photo"))
+        caption = words.get(path.name.lower(), "")
+        photos.append((date, name, caption or f"{title} photo", caption))
     return photos
 
 
-def from_telegram(tags):
+def from_telegram(tags=None):
+    """Photos the bot saved: those with one of the tags, or all of them."""
     data = ROOT / "photos.json"
     if not data.exists():
         return []
-    return [(p["date"], f"photos/{p['name']}", "Photo: " + ", ".join(p["tags"]))
-            for p in json.loads(data.read_text(encoding="utf-8"))["photos"] if set(p["tags"]) & set(tags.split())]
+    photos = []
+    for p in json.loads(data.read_text(encoding="utf-8"))["photos"]:
+        if tags is not None and not set(p["tags"]) & set(tags.split()):
+            continue
+        day = datetime.datetime.fromtimestamp(p["date"], datetime.timezone(datetime.timedelta(hours=5)))
+        day = f"{day.day} {day:%B %Y}"
+        alt = "Photo: " + ", ".join(p["tags"]) if p["tags"] else f"Photo from {day}"
+        photos.append((p["date"], f"photos/{p['name']}", alt, day))
+    return photos
 
 
-def tiles(entries):
+def rows(entries):
     items = []
     for page, title, photos in entries:
-        cover = f'<img src="{photos[0][1]}-small.jpg" alt="" loading="lazy">' if photos else ""
-        count = f"{len(photos)} photo{'s' * (len(photos) != 1)}" if photos else "Soon"
-        items.append(f'<li><a href="{page}"><span class="cover">{cover}</span>'
-                     f'<span class="genre">{html.escape(title)}</span> <span class="count">{count}</span></a></li>')
+        title = html.escape(title)
+        name = f'<a class="genre" href="{page}">{title}</a>' if photos else f'<span class="genre">{title}</span>'
+        count = f"{len(photos)} photo{'s' * (len(photos) != 1)}" if photos else "No photos yet"
+        items.append(f'<li>{name}<span class="count">{count}</span></li>')
     return '<ul class="genres" aria-label="Genres">\n' + "\n".join(items) + "\n</ul>"
 
 
-def grid(photos):
+def grid(photos, sizes="(max-width: 700px) 90vw, 24rem"):
     if not photos:
-        return "<p>The first photos will appear here soon.</p>"
-    return '<ul class="photo-grid" aria-label="Photos">\n' + "\n".join(
-        f'<li><a href="{name}.jpg"><img src="{name}-small.jpg" alt="{html.escape(alt)}" loading="lazy"></a></li>'
-        for _, name, alt in photos) + "\n</ul>"
+        return '<p class="lead">The first photos will appear here soon.</p>'
+    items = []
+    for _, name, alt, caption in photos:
+        with Image.open(SITE / f"{name}.jpg") as large, Image.open(SITE / f"{name}-small.jpg") as small:
+            (width, height), small_width = large.size, small.width
+        words = f'<span class="caption">{html.escape(caption)}</span>' if caption else ""
+        items.append(f'<li><a href="{name}.jpg"><img src="{name}-small.jpg" '
+                     f'srcset="{name}-small.jpg {small_width}w, {name}.jpg {width}w" sizes="{sizes}" '
+                     f'width="{width}" height="{height}" alt="{html.escape(alt)}" loading="lazy"></a>{words}</li>')
+    return '<ul class="photo-grid" aria-label="Photos">\n' + "\n".join(items) + "\n</ul>"
+
+
+def strip(photos):
+    """The film strip at the top of the Photography page."""
+    return ('<div class="strip" tabindex="0" role="region" aria-label="Latest photos">\n'
+            + grid(photos, "(max-width: 870px) 84vw, 46rem") + "\n</div>") if photos else ""
+
+
+def write_page(template, page, title, body, parent, parent_page):
+    main = (f'<main class="wrap">\n<p class="up"><a href="{parent_page}">&larr; {parent}</a></p>\n'
+            f"<h1>{html.escape(title)}</h1>\n{body}\n</main>")
+    text = re.sub(r"<main.*</main>", lambda _: main, template, flags=re.S)
+    text = text.replace("<title>Photography", f"<title>{html.escape(title)}")
+    text = text.replace('og:title" content="Photography', f'og:title" content="{html.escape(title)}')
+    text = text.replace("muminov.com/photography.html", f"muminov.com/{page}")
+    (SITE / page).write_text(text, encoding="utf-8")
 
 
 def build(genres, template, parent, parent_page, prefix=""):
-    """Writes a page for every genre and returns what their tiles need."""
+    """Writes a page for every genre and returns what their rows need."""
     entries = []
     for key, (title, tags, inside) in genres.items():
         page, folder = f"photography-{key}.html", prefix + key
         photos = sorted(uploaded(folder, title) + from_telegram(tags), reverse=True)   # newest first
         if inside:
             below = build(inside, template, title, page, folder + "/")
-            body = tiles(below) + (grid(photos) if photos else "")
+            body = rows(below) + (grid(photos) if photos else "")
             photos = sorted(photos + [p for entry in below for p in entry[2]], reverse=True)
         else:
             body = grid(photos)
-        main = (f'<main class="page page-wide">\n<p class="up"><a href="{parent_page}">&larr; {parent}</a></p>\n'
-                f"<h1>{html.escape(title)}</h1>\n{body}\n</main>")
-        text = re.sub(r"<main.*</main>", lambda _: main, template, flags=re.S)
-        text = text.replace("<title>Photography", f"<title>{html.escape(title)}")
-        (SITE / page).write_text(text, encoding="utf-8")
+        write_page(template, page, title, body, parent, parent_page)
         entries.append((page, title, photos))
     return entries
 
@@ -126,10 +166,17 @@ def main():
             shutil.copy(file, SITE)
     if (ROOT / "photos").exists():
         shutil.copytree(ROOT / "photos", SITE / "photos", dirs_exist_ok=True)
+    shutil.copytree(ROOT / "images", SITE / "images")
     page = SITE / "photography.html"
     template = page.read_text(encoding="utf-8")
     entries = build(GENRES, template, "Photography", "photography.html")
-    page.write_text(template.replace(MARK, tiles(entries)), encoding="utf-8")
+    mine = {p for _, _, photos in entries for p in photos if p[1] not in {t[1] for t in from_telegram()}}
+    # Photos uploaded by hand come first, then the ones from Foniy, each newest first.
+    everything = sorted(mine, reverse=True) + sorted(from_telegram(), reverse=True)
+    write_page(template, "photography-all.html", "All photos", grid(everything), "Photography", "photography.html")
+    text = STRIP.sub(lambda _: strip(everything[:IN_STRIP]), template)
+    page.write_text(text.replace(MARK, rows([("photography-all.html", "All photos", everything)] + entries)),
+                    encoding="utf-8")
     for _, title, photos in entries:
         print(f"{title}: {len(photos)} photos")
 
