@@ -1,0 +1,47 @@
+name: Site and photos
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */3 * * *"   # every 3 hours
+  workflow_dispatch:          # adds a "Run workflow" button
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Get new photos from Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          git config user.name "foniy-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q "pillow>=11,<14"
+          /tmp/venv/bin/python telegram_photos.py
+      - name: Collect the site files
+        run: |
+          mkdir _site
+          cp *.html *.css _site/
+          if [ -d photos ]; then cp -r photos _site/; fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
