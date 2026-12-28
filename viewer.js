@@ -7,9 +7,10 @@
   document.body.insertAdjacentHTML('beforeend',
     '<dialog class="viewer" aria-label="Photo"><div class="viewer-bar">' +
     '<button type="button" autofocus>&larr; Back to photos</button><a href="index.html">Main page</a></div>' +
-    '<img alt=""></dialog>');
+    '<img alt=""><p></p></dialog>');
   const viewer = document.querySelector('.viewer');
   const image = viewer.querySelector('img');
+  const caption = viewer.querySelector('p');
   const hashOf = link => '#photo-' + link.getAttribute('href').split('/').pop().replace(/\.jpg$/, '');
   const current = () => links.find(link => hashOf(link) === location.hash);
   let shown = false;   // true from opening a photo until the first sign of closing it
@@ -24,6 +25,7 @@
     }
     image.src = link.href;
     image.alt = link.querySelector('img').alt;
+    caption.textContent = link.parentElement.querySelector('.caption')?.textContent ?? '';
     if (!viewer.open) viewer.showModal();
   }
 
