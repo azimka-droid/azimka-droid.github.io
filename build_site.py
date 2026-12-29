@@ -118,7 +118,8 @@ def grid(photos, sizes="(max-width: 700px) 90vw, 24rem"):
         with Image.open(SITE / f"{name}.jpg") as large, Image.open(SITE / f"{name}-small.jpg") as small:
             (width, height), small_width = large.size, small.width
         words = f'<span class="caption">{html.escape(caption)}</span>' if caption else ""
-        items.append(f'<li><a href="{name}.jpg"><img src="{name}-small.jpg" '
+        shape = ' class="tall"' if height > width else ""   # upright photos get more height on phones
+        items.append(f'<li{shape}><a href="{name}.jpg"><img src="{name}-small.jpg" '
                      f'srcset="{name}-small.jpg {small_width}w, {name}.jpg {width}w" sizes="{sizes}" '
                      f'width="{width}" height="{height}" alt="{html.escape(alt)}" loading="lazy"></a>{words}</li>')
     return '<ul class="photo-grid" aria-label="Photos">\n' + "\n".join(items) + "\n</ul>"
