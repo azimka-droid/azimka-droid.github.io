@@ -171,7 +171,8 @@ def main():
                 shutil.copy(file, SITE)
     if (ROOT / "photos").exists():
         shutil.copytree(ROOT / "photos", SITE / "photos", dirs_exist_ok=True)
-    shutil.copytree(ROOT / "images", SITE / "images")
+    for folder in ("images", "mac"):
+        shutil.copytree(ROOT / folder, SITE / folder)
     page = SITE / "photography.html"
     template = page.read_text(encoding="utf-8")
     entries = build(GENRES, template, "Photography", "photography.html")
