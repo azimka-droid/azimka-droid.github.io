@@ -5,7 +5,7 @@ To change the genres, edit GENRES below and add a folder with the same name in m
 Photos from the Telegram bot also appear in a genre when their hashtag is listed there.
 Try it on your computer: pip install pillow pillow-heif, then python build_site.py
 """
-import datetime, html, json, pathlib, re, shutil, subprocess
+import datetime, hashlib, html, json, pathlib, re, shutil, subprocess
 
 from PIL import Image, ImageOps
 
@@ -161,6 +161,21 @@ def build(genres, template, parent, parent_page, prefix=""):
     return entries
 
 
+def mark_versions():
+    """Adds ?v=... to the site's own files, so that a browser never mixes a new page with old saved files."""
+    link = re.compile(r"""(["'])((?:\./|/)?[\w./-]+\.(?:css|js|glb|webp|jpg|svg|png))\1""")
+
+    def versioned(match):
+        file = SITE / match[2].lstrip("./")
+        if not file.is_file() or match[2].lstrip("./").startswith("photos/"):   # a photo's name never gets a new picture
+            return match[0]
+        return f"{match[1]}{match[2]}?v={hashlib.sha256(file.read_bytes()).hexdigest()[:8]}{match[1]}"
+
+    for pattern in ("*.js", "*.html"):   # scripts first: their own versions depend on what they load
+        for file in SITE.glob(pattern):
+            file.write_text(link.sub(versioned, file.read_text(encoding="utf-8")), encoding="utf-8")
+
+
 def main():
     if SITE.exists():
         shutil.rmtree(SITE)
@@ -183,6 +198,7 @@ def main():
     text = STRIP.sub(lambda _: strip(everything[:IN_STRIP]), template)
     page.write_text(text.replace(MARK, rows([("photography-all.html", "All photos", everything)] + entries)),
                     encoding="utf-8")
+    mark_versions()
     for _, title, photos in entries:
         print(f"{title}: {len(photos)} photos")
 
