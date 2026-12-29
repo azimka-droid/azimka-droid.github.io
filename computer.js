@@ -1,4 +1,5 @@
-// Builds the 3D computer on the main page and lets people turn it by dragging.
+// Builds the 3D computer on the main page and lets people turn it by dragging,
+// with a click or tap, or with the arrow keys.
 // It is made of flat boxes placed with CSS 3D. Without this script the photo is shown alone.
 (() => {
   const stage = document.querySelector('.computer');
@@ -40,23 +41,47 @@
   stage.append(computer);
   face.append(photo);
   stage.classList.add('ready');
+  stage.tabIndex = 0;
+  stage.setAttribute('role', 'group');
+  stage.setAttribute('aria-label', '3D computer. The arrow keys turn it.');
 
   let x = -12, y = -40, from = null;
   const turn = () => {
+    x = Math.max(-45, Math.min(20, x));
     computer.style.setProperty('--x', `${x}deg`);
     computer.style.setProperty('--y', `${y}deg`);
   };
   turn();
   photo.draggable = false;
   stage.addEventListener('pointerdown', event => {
-    from = { left: event.clientX, top: event.clientY, x, y };
+    if (event.button !== 0) return;
+    from = { left: event.clientX, top: event.clientY, x, y, moved: false };
     stage.setPointerCapture(event.pointerId);
   });
   stage.addEventListener('pointermove', event => {
     if (!from) return;
+    if (Math.hypot(event.clientX - from.left, event.clientY - from.top) > 6) from.moved = true;
+    if (!from.moved) return;
+    computer.classList.remove('gliding');   // a drag follows the finger at once
     y = from.y + (event.clientX - from.left) * 0.5;
-    x = Math.max(-45, Math.min(20, from.x - (event.clientY - from.top) * 0.3));
+    x = from.x - (event.clientY - from.top) * 0.3;
     turn();
   });
-  for (const end of ['pointerup', 'pointercancel']) stage.addEventListener(end, () => { from = null; });
+  const glide = (right, down) => {
+    computer.classList.add('gliding');
+    y += right;
+    x += down;
+    turn();
+  };
+  stage.addEventListener('pointerup', () => {
+    if (from && !from.moved) glide(45, 0);
+    from = null;
+  });
+  stage.addEventListener('pointercancel', () => { from = null; });
+  const keys = { ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] };
+  stage.addEventListener('keydown', event => {
+    if (!keys[event.key] || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    glide(...keys[event.key]);
+  });
 })();
