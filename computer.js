@@ -1,87 +1,138 @@
-// Builds the 3D computer on the main page and lets people turn it by dragging,
-// with a click or tap, or with the arrow keys.
-// It is made of flat boxes placed with CSS 3D. Without this script the photo is shown alone.
-(() => {
+// The 3D Macintosh on the main page. People turn it by dragging, with a click or tap, or with the arrow keys.
+// mac/macintosh.glb is the model and images/screen.jpg is the photo on its screen.
+// Until the model has loaded, or if it can't, the page shows mac/poster.webp, a picture of the same view.
+(async () => {
   const stage = document.querySelector('.computer');
-  const photo = stage.querySelector('img');
+  const poster = stage.querySelector('img');
+  const REST = { x: 10, y: -30 };   // the view it starts from, in degrees
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // x, y, z: the centre of the box. w, h, d: width, height, depth. colours: front, sides, top.
-  const box = (x, y, z, w, h, d, [front, side, top], className = '') => {
-    const faces = [
-      [w, h, `rotateY(180deg) translateZ(${d / 2}px)`, side],
-      [d, h, `rotateY(-90deg) translateZ(${w / 2}px)`, side],
-      [d, h, `rotateY(90deg) translateZ(${w / 2}px)`, side],
-      [w, d, `rotateX(90deg) translateZ(${h / 2}px)`, top],
-      [w, d, `rotateX(-90deg) translateZ(${h / 2}px)`, side],
-      [w, h, `translateZ(${d / 2}px)`, front],
-    ];
-    return faces.map(([width, height, turn, colour]) => {
-      const face = document.createElement('div');
-      face.className = className;
-      face.style.cssText = `width:${width}px;height:${height}px;margin:${-height / 2}px 0 0 ${-width / 2}px;` +
-        `background:${colour};transform:translate3d(${x}px,${y}px,${z}px) ${turn}`;
-      return face;
-    });
+  let three, model, photo, renderer;
+  try {
+    three = await import('./mac/three-parts.js');
+    renderer = new three.WebGLRenderer({ antialias: true, alpha: true });
+    photo = new Image();
+    photo.src = stage.dataset.screen;
+    [model] = await Promise.all([new three.GLTFLoader().loadAsync('mac/macintosh.glb'), photo.decode()]);
+  } catch (error) {
+    console.warn('The 3D computer could not start, so its picture stays.', error);
+    return;
+  }
+
+  // The photo fills the screen: it is cut to the screen's shape, 1.38 times as wide as it is tall.
+  const texture = new three.Texture(photo);
+  const wide = photo.naturalWidth / photo.naturalHeight / 1.38;
+  texture.repeat.set(Math.min(1, 1 / wide), Math.min(1, wide));
+  texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
+  texture.colorSpace = three.SRGBColorSpace;
+  texture.flipY = false;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  model.scene.traverse(part => {
+    if (part.material?.name === 'screen') part.material = new three.MeshBasicMaterial({ map: texture });
+  });
+
+  // The model faces +x and stands away from the middle, so it is turned to the front and centred.
+  const computer = new three.Group();
+  model.scene.rotation.y = -Math.PI / 2;
+  model.scene.position.set(-5, -11.5, 50);
+  computer.add(model.scene);
+
+  // A soft shadow on the table
+  const shade = document.createElement('canvas');
+  shade.width = shade.height = 128;
+  const pen = shade.getContext('2d');
+  const glow = pen.createRadialGradient(64, 64, 0, 64, 64, 64);
+  glow.addColorStop(0, 'rgba(0,0,0,.5)');
+  glow.addColorStop(.5, 'rgba(0,0,0,.24)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  pen.fillStyle = glow;
+  pen.fillRect(0, 0, 128, 128);
+  const shadow = new three.Mesh(new three.PlaneGeometry(50, 54),
+    new three.MeshBasicMaterial({ map: new three.CanvasTexture(shade), transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, -11.95, 6);
+  computer.add(shadow);
+
+  const scene = new three.Scene();
+  const lamp = new three.DirectionalLight(0xffffff, 2.1);
+  lamp.position.set(-25, 45, 50);
+  scene.add(computer, lamp, new three.HemisphereLight(0xffffff, 0x9a9da2, 2.1));
+  const camera = new three.PerspectiveCamera(32, 1, 1, 500);
+  camera.position.z = 110;
+
+  let { x, y } = REST, shownX = x, shownY = y, frame = 0, last = 0;
+  const draw = () => {
+    computer.rotation.set(shownX * Math.PI / 180, shownY * Math.PI / 180, 0);
+    renderer.render(scene, camera);
+  };
+  // Moves a little closer to the wanted angle on every frame, and stops drawing when it is there.
+  const step = now => {
+    const part = 1 - Math.exp(-Math.min(50, now - last) / 120);
+    last = now;
+    shownX += (x - shownX) * part;
+    shownY += (y - shownY) * part;
+    const there = Math.abs(x - shownX) + Math.abs(y - shownY) < .05;
+    if (there) [shownX, shownY] = [x, y];
+    draw();
+    frame = there ? 0 : requestAnimationFrame(step);
+  };
+  const turnTo = (newX, newY, atOnce = calm) => {
+    x = Math.max(-4, Math.min(50, newX));   // never from below the table
+    y = newY;
+    if (atOnce) [shownX, shownY] = [x, y];
+    if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
   };
 
-  const glass = 'rgba(255,255,255,.22)';
-  const front = box(0, 0, 46, 230, 274, 38, ['#d3d5d7', '#b4b7ba', '#e3e5e7'], 'shell');
-  const computer = document.createElement('div');
-  computer.className = 'computer-body';
-  computer.append(
-    ...box(0, 132, -45, 208, 10, 150, ['#a9b0b8', '#8b9198', '#bcc3ca']),      // base
-    ...box(4, -42, -26, 170, 116, 76, ['#4a4f57', '#5d6269', '#767c84']),      // screen tube
-    ...box(4, -42, -88, 70, 56, 50, ['#6b717a', '#565c64', '#7d848d']),
-    ...box(-84, 20, -70, 6, 170, 96, ['#83898f', '#83898f', '#999fa5']),       // circuit board
-    ...box(44, 100, -62, 84, 54, 74, ['#c4cad0', '#a6adb5', '#d7dce1']),       // disk drive
-    ...box(0, 0, -48, 230, 274, 150, ['transparent', glass, glass], 'glass'),  // see-through back
-    ...front);
-  const face = front[5];
-  face.classList.add('face');
-  stage.append(computer);
-  face.append(photo);
+  const fit = () => {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(view.clientWidth, view.clientHeight, false);
+    draw();
+  };
+
+  const view = document.createElement('div');
+  view.className = 'computer-view';
+  view.append(renderer.domElement);
+  poster.before(view);
+  new ResizeObserver(fit).observe(view);
+  fit();
+  poster.hidden = true;
   stage.classList.add('ready');
   stage.tabIndex = 0;
   stage.setAttribute('role', 'group');
-  stage.setAttribute('aria-label', '3D computer. The arrow keys turn it.');
+  stage.setAttribute('aria-label', poster.alt + '. The arrow keys turn it.');
 
-  let x = -12, y = -40, from = null;
-  const turn = () => {
-    x = Math.max(-45, Math.min(20, x));
-    computer.style.setProperty('--x', `${x}deg`);
-    computer.style.setProperty('--y', `${y}deg`);
-  };
-  turn();
-  photo.draggable = false;
+  const touched = () => stage.classList.add('touched');   // hides the "Drag me" hint
+  let from = null;
   stage.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target.closest('a')) return;
     from = { left: event.clientX, top: event.clientY, x, y, moved: false };
     stage.setPointerCapture(event.pointerId);
   });
   stage.addEventListener('pointermove', event => {
     if (!from) return;
-    if (Math.hypot(event.clientX - from.left, event.clientY - from.top) > 6) from.moved = true;
+    const right = event.clientX - from.left, down = event.clientY - from.top;
+    if (Math.hypot(right, down) > 6) from.moved = true;
     if (!from.moved) return;
-    computer.classList.remove('gliding');   // a drag follows the finger at once
-    y = from.y + (event.clientX - from.left) * 0.5;
-    x = from.x - (event.clientY - from.top) * 0.3;
-    turn();
+    touched();
+    turnTo(from.x + down * .3, from.y + right * .5, true);
   });
-  const glide = (right, down) => {
-    computer.classList.add('gliding');
-    y += right;
-    x += down;
-    turn();
-  };
   stage.addEventListener('pointerup', () => {
-    if (from && !from.moved) glide(45, 0);
+    if (from && !from.moved) { touched(); turnTo(x, y + 45); }
     from = null;
   });
   stage.addEventListener('pointercancel', () => { from = null; });
-  const keys = { ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] };
+  const keys = { ArrowLeft: [0, -15], ArrowRight: [0, 15], ArrowUp: [-10, 0], ArrowDown: [10, 0] };
   stage.addEventListener('keydown', event => {
     if (!keys[event.key] || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    glide(...keys[event.key]);
+    touched();
+    turnTo(x + keys[event.key][0], y + keys[event.key][1]);
   });
+
+  // Once, when the page opens: it turns a little and comes back, to show that it can.
+  if (!calm) {
+    setTimeout(() => { if (!stage.matches('.touched') && !from) turnTo(REST.x, REST.y + 55); }, 600);
+    setTimeout(() => { if (!stage.matches('.touched') && !from) turnTo(REST.x, REST.y); }, 1700);
+  }
 })();
