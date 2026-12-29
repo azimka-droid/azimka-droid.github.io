@@ -28,6 +28,9 @@ GENRES = {
     }),
 }
 
+# Pages kept here but not on the website yet. To bring one back, remove its name.
+HIDDEN = {"writings.html"}
+
 ROOT = pathlib.Path(__file__).resolve().parent
 SITE, UPLOADS = ROOT / "_site", ROOT / "my-photos"
 TYPES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
@@ -101,18 +104,17 @@ def from_telegram(tags=None):
 
 
 def rows(entries):
+    """The list of genres. One without photos is left out, and comes back by itself with its first photo."""
     items = []
     for page, title, photos in entries:
-        title = html.escape(title)
-        name = f'<a class="genre" href="{page}">{title}</a>' if photos else f'<span class="genre">{title}</span>'
-        count = f"{len(photos)} photo{'s' * (len(photos) != 1)}" if photos else "No photos yet"
-        items.append(f'<li>{name}<span class="count">{count}</span></li>')
-    return '<ul class="genres" aria-label="Genres">\n' + "\n".join(items) + "\n</ul>"
+        if photos:
+            count = f"{len(photos)} photo{'s' * (len(photos) != 1)}"
+            items.append(f'<li><a class="genre" href="{page}">{html.escape(title)}</a>'
+                         f'<span class="count">{count}</span></li>')
+    return '<ul class="genres" aria-label="Genres">\n' + "\n".join(items) + "\n</ul>" if items else ""
 
 
 def grid(photos, sizes="(max-width: 700px) 90vw, 24rem"):
-    if not photos:
-        return '<p class="lead">The first photos will appear here soon.</p>'
     items = []
     for _, name, alt, caption in photos:
         with Image.open(SITE / f"{name}.jpg") as large, Image.open(SITE / f"{name}-small.jpg") as small:
@@ -142,7 +144,7 @@ def write_page(template, page, title, body, parent, parent_page):
 
 
 def build(genres, template, parent, parent_page, prefix=""):
-    """Writes a page for every genre and returns what their rows need."""
+    """Writes a page for every genre that has photos, and returns what their rows need."""
     entries = []
     for key, (title, tags, inside) in genres.items():
         page, folder = f"photography-{key}.html", prefix + key
@@ -153,7 +155,8 @@ def build(genres, template, parent, parent_page, prefix=""):
             photos = sorted(photos + [p for entry in below for p in entry[2]], reverse=True)
         else:
             body = grid(photos)
-        write_page(template, page, title, body, parent, parent_page)
+        if photos:   # an empty genre gets no page
+            write_page(template, page, title, body, parent, parent_page)
         entries.append((page, title, photos))
     return entries
 
@@ -164,7 +167,8 @@ def main():
     (SITE / "photos").mkdir(parents=True)
     for pattern in ("*.html", "*.css", "*.js"):
         for file in ROOT.glob(pattern):
-            shutil.copy(file, SITE)
+            if file.name not in HIDDEN:
+                shutil.copy(file, SITE)
     if (ROOT / "photos").exists():
         shutil.copytree(ROOT / "photos", SITE / "photos", dirs_exist_ok=True)
     shutil.copytree(ROOT / "images", SITE / "images")

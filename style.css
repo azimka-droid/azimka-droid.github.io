@@ -110,7 +110,7 @@ repeating-linear-gradient(90deg,transparent 0 12px,var(--film-hole) 12px 30px,tr
 .genres{list-style:none;padding:0;margin:3rem 0 0}
 .genres li{margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.8rem 0;border-top:1px solid var(--line)}
 .genre{font:400 2.25rem/1.1 var(--display);letter-spacing:-.025em;color:var(--ink)}
-span.genre,.count{color:var(--quiet)}
+.count{color:var(--quiet)}
 .up{margin:2.5rem 0 -1.5rem}
 .photo-grid:not(.strip *){list-style:none;padding:0;margin:3rem 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr));gap:1.5rem}
 .photo-grid:not(.strip *) li{margin:0}
